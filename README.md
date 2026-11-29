@@ -1,6 +1,6 @@
 # Devrehane — Electronics E-Commerce & Learning Platform
 
-Devrehane is a bilingual (Turkish / English) platform for electronics makers, students and hobbyists. It combines a component shop, a free video academy, project pages that turn a build into a complete cart, an AI project assistant and a companion mobile app — built on React / TypeScript and Supabase / PostgreSQL with a strong focus on **server-side data integrity and security**.
+Devrehane is a bilingual (Turkish / English) platform for electronics makers, students and hobbyists. It combines a component shop, a free video academy, ready-made projects that turn a build into a complete cart, an AI project assistant and a companion mobile app — built on React / TypeScript and Supabase / PostgreSQL with a strong focus on **server-side data integrity and security**.
 
 🌐 **Live:** https://www.devrehane.net — publicly deployed, pre-launch (the catalog currently holds test data).
 
@@ -11,41 +11,66 @@ Devrehane is a bilingual (Turkish / English) platform for electronics makers, st
 | | |
 |---|---|
 | **Clients** | Web app (React SPA, installable as a PWA) · mobile app for Android and iOS (Expo) |
-| **Database** | PostgreSQL with 89 versioned migrations: Row Level Security, SQL RPCs, triggers, constraints |
+| **Database** | PostgreSQL with 89 versioned migrations: Row Level Security, SQL functions (RPCs), triggers, constraints |
 | **Server logic** | 5 Supabase Edge Functions (Deno) · 1 Vercel serverless function |
-| **AI** | Project assistant with tool calling, checked against an eval set of 165 cases |
+| **AI** | Project Assistant with tool calling, plus AI tools for the catalog (datasheet extraction, role suggestions, translation); checked against 165 eval cases and 30 simulated customers |
 | **Scale tested** | 4,500+ test products; lists, imports and admin views page past PostgREST's 1,000-row limit |
-| **Languages** | Turkish and English (own translation layer, including product texts) |
+| **Languages** | Turkish and English through an own translation layer (1,150+ website and 430+ app strings) |
+| **History** | 266 commits, April – November 2026 |
 
 ## What it does
 
 ### Shop
-- Catalog with database-side search, paging and technical filters (logic level 3.3 V / 5 V, I²C / SPI / UART)
-- Product pages: compatible parts, "bought together", alternatives with a compare table, datasheets and sample code, moderated reviews from verified buyers, back-in-stock and price-drop e-mail alerts, a share button with rich link previews
-- Cart with a **circuit check** (voltage and logic-level conflicts, missing drivers) that offers the missing part
-- Checkout for members and guests (bank transfer) with legal consent, order tracking, one-click reorder, and "paste a parts list or upload Excel → cart"
-- Transactional e-mails for each order and return step (with a PDF order summary on payment) and send tracking
-- SEO: schema.org product data, sitemap, Open Graph tags served to link-preview bots by a Vercel function
+- Catalog with database-side paging, search in both languages (including staff-approved search words) and technical filters (logic level 3.3 V / 5 V, I²C / SPI / UART)
+- Product pages: compatible parts, "customers who bought this also bought", similar products with a compare table, datasheets and sample code, moderated reviews from verified buyers, back-in-stock and price-drop e-mail alerts, a share button with rich link previews
+- Cart with a **circuit check** that offers the missing part, and "complete your project" suggestions
+- Checkout for members and guests (bank transfer): saved addresses with separate default delivery and billing, individual or corporate invoice details, recorded legal consent
+- After the order: tracking (guests by order number + e-mail), cancelling unpaid orders, returns and one-click reorder; plus "paste a parts list or upload Excel → cart"
+- Transactional e-mails for every order and return step, guest orders included, a PDF order summary on payment, and a send log
+- SEO: schema.org product data, sitemap, canonical URLs and page titles in both languages, Open Graph tags for link previews in chat apps
+
+### Smart recommendations
+Recommendations start from what the customer is building, not from a single product.
+- **Roles and connection points** — every product has a circuit role (board, driver, sensor, power …) and what it provides or needs (PWM, I²C, motor output, voltage range). Compatibility is derived from these instead of being entered pair by pair, so a new motor driver fits every matching board automatically.
+- **Circuit check** — the cart is split into sub-circuits, one per board, and checked for voltage and logic-level conflicts, a missing driver or power source, wrong supply voltage, current limits, a missing LED resistor and similar mistakes. Warnings are advisory, never block checkout, and offer the part that fixes them.
+- **Complete your project** — the cart recognises the ready-made project it is closest to and lists what is still missing.
+- **Price / performance ladder** — every ready-made project has a slider from budget to best parts. Each step upgrades the one part with the best performance gain per extra lira, and an "ideal" mark shows where extra money stops paying off.
+- **My parts** — parts a customer already owns, from their own orders or added by hand, are subtracted from project carts.
+- **Learning from orders** — which kinds of parts are bought together starts from an expert-set prior and shifts to real order data as evidence grows. Scores and sales figures never reach the browser.
+- **Curated data** — product roles are suggested from names, descriptions and AI, then approved by staff; an event log of recommendation use feeds the admin statistics.
 
 ### Learn & build
-- **Akademi** — free video lessons by topic, linked to the parts they use
-- **Proje Atölyesi** (project workshop) — pick a build, e.g. an obstacle-avoiding robot, and get a complete, compatible cart with a price / performance ladder
-- **Owned parts** — parts a user already has are subtracted from project carts
+- **Academy** — free video lessons by topic, linked to the parts and projects they use
+- **Project Workshop** — pick a build, e.g. an obstacle-avoiding robot, and get a complete, compatible cart at the price level you choose
 
-### AI project assistant
-- Turns a project description into a kit of real catalog parts; prices and stock are always read from the database, never written by the model
-- Tool calling over SQL RPCs (Google Gemini, with an Anthropic Claude adapter); handles follow-ups such as "cheaper" or "I already have X", adds parts the circuit check asks for, suggests how-to videos
-- Quality: eval set with 165 cases, simulated customers and an AI judge; per-visitor and daily quotas enforced on the server
-- Requests it cannot match are logged for staff, who can link them to a product as approved search words (a search aid only, never a product fact)
+### Project Assistant (AI)
+- Turns a project description into a cart of real catalog parts: a ready-made project when one fits, otherwise a new set built role by role and checked for compatibility
+- The model never sets facts: prices and stock are read from the database, and a reply verifier replaces any price the model wrote without reading it
+- Tool calling over SQL functions (Google Gemini, with an Anthropic Claude adapter); when the circuit check flags a custom cart, code adds the missing part and checks again
+- Fast paths: a ready-made project recognised from keywords and synonyms gets an instant cart without an AI call; follow-ups such as "cheaper", "remove the cable" or "I already have X" are answered in code
+- Search that tolerates typos, English part names and part-code variants (ESP32-WROOM-32 → ESP32), on top of Turkish-aware matching in the database
+- Guardrails: 65 of the 133 conversation cases are red-team attacks — requests for code, web pages, essays or a fake invoice (also "just one line" and step-by-step tricks), attempts to pull out its instructions (directly, encoded, reversed, inside a story), fake admin messages, instructions hidden in a pasted note or a cart, image links that would leak data, and harmful builds such as a covert listening device or a signal jammer. The assistant declines them and still suggests the parts for a legitimate project; projects that touch mains voltage get an electrician warning
+- Quality: 165 eval cases (133 conversations, 32 instant-match checks), 30 simulated customers and an AI judge that names the type of each failure; per-visitor and daily quotas enforced on the server
+- Requests it cannot match are logged for staff, who can turn them into search words or draft projects (a search aid only, never a product fact)
 
 ### Mobile app
-- React Native / Expo for Android and iOS: browse, search, cart, checkout, orders, projects and Akademi with the same account; dark mode
+- React Native / Expo for Android and iOS with the same account as the website: browse, search with filters, cart, checkout, orders, projects with "My parts", Academy videos, Turkish / English and dark mode
+- The session is stored encrypted on the device, and sign-in keeps the website's CAPTCHA protection
 
 ### Admin panel
-- Orders and returns with strict, one-way status transitions; server-side paging and search
-- Order protection: limits for guests and members, disposable-mail blocklist
-- Products: Excel import with supplier column mapping and profit rules, AI-assisted properties from datasheets, AI translation, circuit-role assignment
-- Review moderation, support inbox, recommendation statistics, client error log
+- **Orders & returns** — strict, one-way status transitions, quick actions, server-side paging and search, an order activity alert on the dashboard
+- **Order protection** — limits for guests and members, e-mail confirmation for guest orders, a disposable-mail blocklist, automatic cancellation of unpaid guest orders (it never deletes and never touches stock)
+- **Catalog** — product editor with role-based property templates, Excel import / export where one bad row cancels the whole import, supplier price lists with saved column mappings and profit rules, a trash for deleted products, categories and home-page slides
+- **AI tools** — properties read from datasheets, bulk property filling with field rules, role suggestions with an AI second opinion, translation with automatic checks
+- **Recommendations** — circuit-role assignment, project recipes and their ladders, usage statistics, content opportunities, unmet requests linked to products
+- **Content & support** — Academy videos, legal texts with versioned publishing, a support inbox with e-mail notifications, review moderation, a client error log, checkout and shipping settings
+
+## Bilingual by design
+
+- An own translation layer instead of machine-translating the page: the Turkish text is the key and the English lives in a typed dictionary, so a missing entry fails the build
+- Sentences the database writes, such as circuit warnings, are translated through templates while product names stay intact
+- Product names and descriptions are translated with AI under a glossary and automatic checks — a dropped or added number, a lost model code (HC-SR04, ATmega328P) or Turkish left in the text is flagged, pack sizes are corrected, and hand-written English is never overwritten
+- The assistant replies in the customer's language and uses the English product names
 
 ## Architecture
 
@@ -90,47 +115,68 @@ flowchart LR
 
 ## Security & data integrity
 
-Security is treated as a first-class, database-level concern rather than something enforced only in the frontend:
+Security is treated as a first-class, database-level concern rather than something enforced only in the frontend. A written security manifesto sets the invariants every change must keep.
 
-- **Server-authoritative pricing & totals** — subtotals, shipping and totals are computed inside the database. The client sends only product references and quantities.
-- **Atomic, idempotent order & payment transitions** — stock deduction at payment runs as one transaction with deterministic, deadlock-safe locking, so retries or double submissions cannot double-deduct inventory or duplicate customer e-mails.
-- **Defense in depth** — Row Level Security, privileged (`SECURITY DEFINER`) functions as the controlled write path, triggers that enforce invariants, and CHECK constraints as a last line even if the API layer is bypassed.
-- **Privilege hardening** — role-sensitive fields cannot be changed from the client.
-- **Separated trust boundaries** — LLM calls, e-mail and webhooks run in Edge Functions; database functions never make external calls while holding locks; webhooks are authenticated.
-- **Abuse protection** — order limits per IP and per account, disposable-mail blocking, CAPTCHA on sign-in and guest checkout, rate-limited public functions, quotas for the AI assistant and for e-mail.
-- **Privacy by design** — IP records for rate limits are deleted after two days and logs mask IP addresses; the error log keeps only a hashed IP and the path without query string; demand logs hold aggregates, no user data.
-- **Verified, not assumed** — new migrations are tested locally on PGlite (Postgres compiled to WebAssembly) with negative tests and mutation checks before they are applied by hand; smoke tests confirm unauthorized calls are rejected in production.
-- **Operational hygiene** — separate admin and customer sessions, production security headers, password strength feedback, sign-in messages that avoid user enumeration.
+**Orders and payments**
+- **Server-authoritative pricing & totals** — subtotal, shipping and total are computed inside the database. The client sends only product references and quantities, and a trigger copies item prices and names from the product table.
+- **Atomic, idempotent payment transition** — marking an order paid and deducting stock is one transaction with deterministic, deadlock-safe locking, so retries or double submissions cannot double-deduct inventory or duplicate customer e-mails. Creating an order never touches stock.
+- **Immutable records** — delivery and billing addresses and the accepted versions of the legal texts are snapshotted on each order; published legal texts are append-only, and a trigger blocks edits even from direct SQL.
+- **Locked fields** — orders are created only through one database function, and customers cannot change totals, snapshots, roles or verification fields afterwards.
+
+**Access control**
+- **Defense in depth** — Row Level Security, privileged (`SECURITY DEFINER`) functions with pinned search paths as the controlled write path, triggers that enforce invariants, and CHECK constraints as a last line even if the API layer is bypassed.
+- **Least privilege** — privilege audits removed over-broad policies and table rights; the server role gets explicit, per-table read grants only where a function needs them.
+- **Separated trust boundaries** — separate admin and customer sessions; LLM calls, e-mail and webhooks run in Edge Functions; database functions never make external calls while holding locks; webhooks carry a shared secret compared in constant time, and the functions re-read the row by id instead of trusting the payload.
+- **AI with the caller's rights** — the assistant's tools run with the signed-in user's permissions or the public role, and visitors receive only the reply and the proposed cart.
+
+**Abuse protection**
+- Order limits per IP, per e-mail (aliases count as one address) and per account, disposable-mail blocking, CAPTCHA on sign-in and guest checkout, rate-limited order lookup and contact forms (with a honeypot), quotas for the AI assistant and for e-mail.
+
+**Privacy by design**
+- IP records for rate limits are deleted after two days and logs mask IP addresses. The assistant quota never stores an IP or user id: it counts a hash made with a random daily salt that is deleted the next day, so the hash cannot be traced back. The error log stores no IP — its rate limit keeps only a hash for one day — and saves the path without query string. Order lookup returns status and totals, never addresses or tax IDs; demand logs hold aggregates, no user data.
+
+**Verified, not assumed**
+- New migrations are tested locally on PGlite (Postgres compiled to WebAssembly) with negative tests and mutation checks before they are applied by hand; after release, smoke tests confirm that unauthorized calls are rejected in production.
+- Production security headers and a content security policy, dependency updates for security fixes, password strength feedback, and sign-in messages that avoid user enumeration.
+
+## Performance
+
+- **Prefetch strategy** — every internal link prefetches its page data on hover, focus or touch. Idle prefetch covers the most likely next page, and on touch screens product cards prefetch as they come into view, with per-page limits and respect for Data Saver.
+- **No layout jumps** — every page has a skeleton that matches its final layout; mobile layout shift (CLS) went from about 0.38 to 0.
+- **One cache layer** — all page data goes through TanStack Query with per-data cache times, so pages share results, and a session token refresh does not refetch the profile or checkout.
+- **Work where the data is** — paging (24 per page) and search run in PostgreSQL; the cart, favorites and assistant load only the products they show instead of the whole catalog.
+- **Precomputed signals** — folded keyword keys are generated columns, and a cache of product ports and logic levels is refreshed by triggers only for rows whose relevant fields changed, so stock and price updates cost nothing extra.
+- **Assistant speed** — instant carts for ready-made projects, parallel tool calls and follow-ups answered in code halved the model rounds per reply.
 
 ## Engineering workflow
 
 - Every change follows **inspect → plan → approval → implement → build / test → report**, in small commits; build and lint must pass.
 - Developed with AI assistance (coding agents such as Claude Code) inside this workflow. Requirements, architecture and security decisions, reviews, testing, applying SQL and releases stay with the developer; the agent does not apply migrations or push on its own.
-- Living documentation: a current-state checkpoint, a change history, a database security register (one row per migration), a feature map and page conventions.
-- Database changes ship only as reviewed, numbered migrations — no ad-hoc production edits.
+- Living documentation: a current-state checkpoint, a change history, a database security register (one row per migration), a feature map, page conventions, a security manifesto and design documents for the recommendation engine and the assistant.
+- Database changes ship only as reviewed, numbered migrations — no ad-hoc production edits. Edge Function deploys are approved one by one and checked right after.
+- UI changes are checked in a real browser at phone and desktop widths, in both languages.
 
 ## Tech stack
 
 - **Frontend:** React 19, TypeScript, Vite, Tailwind CSS, TanStack Query
 - **Mobile:** React Native, Expo
-- **Backend / data:** PostgreSQL (Supabase), SQL RPCs, triggers, Row Level Security, Supabase Auth, Storage, Edge Functions (Deno)
-- **AI in the product:** Google Gemini (Anthropic Claude adapter), tool calling, eval and simulation harness
+- **Backend / data:** PostgreSQL (Supabase), SQL functions, triggers, Row Level Security, Supabase Auth, Storage, Edge Functions (Deno), pg_cron
+- **AI in the product:** Google Gemini (Anthropic Claude adapter), tool calling, eval and simulation harness with an AI judge
 - **Infrastructure:** Vercel (hosting + serverless function), Resend (transactional e-mail), Cloudflare Turnstile
-- **Testing:** PGlite (database tests), Playwright (UI checks), assistant evals
+- **Testing:** PGlite (database tests), Playwright (UI checks), assistant evals and simulations
 
 ## Preview
 
 <img width="2048" height="908" alt="Education kits category page" src="https://github.com/user-attachments/assets/45deb684-fee0-4ee7-8dc3-ee9d9ee2dd09" />
 <img width="2048" height="780" alt="Admin panel" src="https://github.com/user-attachments/assets/ac37937a-31ed-4ee3-8cb2-56a41f8ddf88" />
-<img width="2048" height="969" alt="Akademi" src="https://github.com/user-attachments/assets/49c94a78-5827-4c85-8cd6-4fad7655df11" />
+<img width="2048" height="969" alt="Academy" src="https://github.com/user-attachments/assets/49c94a78-5827-4c85-8cd6-4fad7655df11" />
 
 ## Roadmap
 
 - Card payments and e-invoicing, together with the business launch
 - Google sign-in (implemented, released after provider setup)
-- Moving the database to an EU region for lower latency
-- IoT interfaces — live sensor data for robotics prototypes
-- Vision: the same "requirements − what you already own = optimized list" logic for other domains (recipes, DIY projects, learning kits)
+- IoT dashboards: customers' own builds (e.g. an ESP32 with sensors) send readings to Devrehane, where they see live charts and get alerts
+- Vision: the engine that turns a project description into a cart of real parts, minus what you already own, runs today for electronics; the same approach fits other domains, such as cooking recipes and DIY projects
 
 ## Source code
 
