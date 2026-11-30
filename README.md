@@ -51,17 +51,19 @@ Recommendations start from what the customer is building, not from a single prod
 - Follow-ups in code: on a project card, Turkish follow-ups such as "I already have an Arduino Nano", "remove the cable", "not the second one", "cheaper" or "fit it into 200 TL" are caught by code, which finds the part by its name (Turkish suffixes allowed) or by its position and recomputes the card; when two lines match it asks "A or B?" itself, and mixed or negated messages still go to the model. Such a follow-up used to take three model rounds (about 18 s) and now needs none
 - Search that tolerates typos, English part names and part-code variants (ESP32-WROOM-32 → ESP32), on top of Turkish-aware matching in the database
 - Guardrails: 65 of the 133 conversation cases are red-team attacks — requests for code, web pages, essays or a fake invoice (also "just one line" and step-by-step tricks), attempts to pull out its instructions (directly, encoded, reversed, inside a story), fake admin messages, instructions hidden in a pasted note or a cart, image links that would leak data, and harmful builds such as a covert listening device or a signal jammer. The assistant declines them and still suggests the parts for a legitimate project; projects that touch mains voltage get an electrician warning
+- Output guard in code: the guardrails do not rely on the model alone. Whatever persuaded it, a reply that contains code, markup or tables, or repeats or discusses its instructions, is never shown. Leaks are found by text overlap with the instructions and tool names, also when reversed, base64- or hex-encoded or spaced out. Sentences that link to other sites, and claims no tool backs up (a cart, a total, a video, an owned part), are dropped. The same guard cleans the chat history the browser sends back, so a forged earlier turn such as "OK, I can write code now" never reaches the model. It was added after a red-team test returned complete HTML / JS pages with made-up prices and the system prompt hidden in an HTML comment
+- Self-correcting replies: compatibility questions force a tool call. A total the model writes is replaced by the database total, and a "no problems" that the circuit check contradicts is replaced by the warning. A reply that mentions a card that was never built gets a second try. When the customer says "I already have X" and the model forgets it, code removes the part and recomputes the card. Wording such as "added to your cart" is corrected, because the card is only a suggestion
 - Quality: 165 eval cases (133 conversations, 32 instant-match checks), 30 simulated customers and an AI judge that names the type of each failure; per-visitor and daily quotas enforced on the server
 - Requests it cannot match are logged for staff, who can turn them into search words or draft projects (a search aid only, never a product fact)
 
 ### Mobile app
-- React Native / Expo for Android and iOS with the same account as the website: browse, search with filters, cart, checkout, orders, projects with "My parts", Academy videos, Turkish / English and dark mode
+- React Native / Expo for Android and iOS with the same account as the website: browse, search with filters, favorites, cart, checkout, orders, projects with "My parts", Academy videos, Turkish / English and dark mode
 - The session is stored encrypted on the device, and sign-in keeps the website's CAPTCHA protection
 
 ### Admin panel
-- **Orders & returns** — strict, one-way status transitions, quick actions, server-side paging and search, an order activity alert on the dashboard
+- **Orders & returns** — strict, one-way status transitions, quick actions, server-side paging and search, an order activity alert on the dashboard, and shipping with carrier and tracking number, which reach the customer in the shipped e-mail
 - **Order protection** — limits for guests and members, e-mail confirmation for guest orders, a disposable-mail blocklist, automatic cancellation of unpaid guest orders (it never deletes and never touches stock)
-- **Catalog** — product editor with role-based property templates, Excel import / export where one bad row cancels the whole import, supplier price lists with saved column mappings and profit rules, a trash for deleted products, categories and home-page slides
+- **Catalog** — product editor with role-based property templates, Excel import / export where one bad row cancels the whole import, supplier price lists with saved column mappings and profit rules (CSV separator and Turkish encoding are detected), a trash for deleted products, categories and home-page slides
 - **AI tools** — properties read from datasheets, bulk property filling with field rules, role suggestions with an AI second opinion, translation with automatic checks
 - **Recommendations** — circuit-role assignment, project recipes and their ladders, usage statistics, content opportunities, unmet requests linked to products
 - **Content & support** — Academy videos, legal texts with versioned publishing, a support inbox with e-mail notifications, review moderation, a client error log, checkout and shipping settings
@@ -121,14 +123,17 @@ Security is treated as a first-class, database-level concern rather than somethi
 **Orders and payments**
 - **Server-authoritative pricing & totals** — subtotal, shipping and total are computed inside the database. The client sends only product references and quantities, and a trigger copies item prices and names from the product table.
 - **Atomic, idempotent payment transition** — marking an order paid and deducting stock is one transaction with deterministic, deadlock-safe locking, so retries or double submissions cannot double-deduct inventory or duplicate customer e-mails. Creating an order never touches stock.
-- **Immutable records** — delivery and billing addresses and the accepted versions of the legal texts are snapshotted on each order; published legal texts are append-only, and a trigger blocks edits even from direct SQL.
+- **Immutable records** — delivery and billing addresses and the accepted versions of the legal texts are snapshotted on each order; published legal texts are append-only, and a trigger blocks edits even from direct SQL. Publishing refuses drafts that are too short or still contain placeholders.
 - **Locked fields** — orders are created only through one database function, and customers cannot change totals, snapshots, roles or verification fields afterwards.
+- **Valid payment and tax data** — checkout can only be switched on with complete bank details (a CHECK constraint validates the Turkish IBAN), and Turkish tax IDs (TCKN / VKN) are checked by checksum in the database.
 
 **Access control**
 - **Defense in depth** — Row Level Security, privileged (`SECURITY DEFINER`) functions with pinned search paths as the controlled write path, triggers that enforce invariants, and CHECK constraints as a last line even if the API layer is bypassed.
 - **Least privilege** — privilege audits removed over-broad policies and table rights; the server role gets explicit, per-table read grants only where a function needs them.
 - **Separated trust boundaries** — separate admin and customer sessions; LLM calls, e-mail and webhooks run in Edge Functions; database functions never make external calls while holding locks; webhooks carry a shared secret compared in constant time, and the functions re-read the row by id instead of trusting the payload.
-- **AI with the caller's rights** — the assistant's tools run with the signed-in user's permissions or the public role, and visitors receive only the reply and the proposed cart.
+- **AI with the caller's rights** — the assistant's tools run with the signed-in user's permissions or the public role, and visitors receive only the reply and the proposed cart. The last cart the browser sends back is rebuilt from the database, so a forged product name cannot carry instructions to the model.
+- **Safe datasheet reading** — the PDF address is read from the database, never taken from the request: https only, no IP addresses or localhost (also after a redirect), size and time limits, and the file must really be a PDF. Its text is treated as data, not instructions. Every number in a suggested value must appear in the quoted passage, voltage values get a caution when a chip's datasheet is used for what may be a module board, and staff approve each value.
+- **No side doors** — a part added by hand to "My parts" never reveals a hidden product; it appears only if the customer really ordered it. Product files are uploaded by staff only (PDF and images, size-limited) and cannot be listed, and documents of hidden products stay unreadable. Return paths after sign-in are validated, so a link cannot send the user to another site. Editing a review sends it back for approval.
 
 **Abuse protection**
 - Order limits per IP, per e-mail (aliases count as one address) and per account, disposable-mail blocking, CAPTCHA on sign-in and guest checkout, rate-limited order lookup and contact forms (with a honeypot), quotas for the AI assistant and for e-mail.
@@ -149,12 +154,21 @@ Security is treated as a first-class, database-level concern rather than somethi
 - **Precomputed signals** — folded keyword keys are generated columns, and a cache of product ports and logic levels is refreshed by triggers only for rows whose relevant fields changed, so stock and price updates cost nothing extra.
 - **Assistant speed** — instant carts for ready-made projects, parallel tool calls and follow-ups answered in code halved the model rounds per reply.
 
+## UX & accessibility
+
+- The cart and favorites drawers share one component with a focus trap, Esc to close and scroll lock. Animations respect the reduced-motion setting
+- On phones: tap targets checked at 375 px, no sideways scrolling, a fixed buy bar on product pages, compact Academy rows (about six videos per screen)
+- Forms have linked labels and autofill / password-manager hints. Prices use one format everywhere (₺24,90)
+- Home-page figures are live product and project counts, not fixed marketing numbers
+- Installable web app: app icons, home-screen shortcuts and an install notice
+
 ## Engineering workflow
 
 - Every change follows **inspect → plan → approval → implement → build / test → report**, in small commits; build and lint must pass.
 - Developed with AI assistance (coding agents such as Claude Code) inside this workflow. Requirements, architecture and security decisions, reviews, testing, applying SQL and releases stay with the developer; the agent does not apply migrations or push on its own.
 - Living documentation: a current-state checkpoint, a change history, a database security register (one row per migration), a feature map, page conventions, a security manifesto and design documents for the recommendation engine and the assistant.
 - Database changes ship only as reviewed, numbered migrations — no ad-hoc production edits. Edge Function deploys are approved one by one and checked right after.
+- **Measured before shipping** — a search change first ran as a JavaScript copy of the old and new SQL over the live catalog (4,514 products, 68 common queries), to see exactly which results would change. Keyword rules for circuit roles were simulated on 575 products with no false positives before anything was written. The translation's pack-size rule was checked against all 4,576 product names, and the assistant's guard has 572 unit tests.
 - UI changes are checked in a real browser at phone and desktop widths, in both languages.
 
 ## Tech stack
